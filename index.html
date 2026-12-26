@@ -494,6 +494,7 @@ function updateSummary(){
 // GA4: đo lượt chuyển đổi = bấm tải về. Event 'download' (đánh dấu Key event trong GA4).
 function trackDownload(method,format,count){
   try{ if(typeof gtag==='function') gtag('event','download',{method:method,file_format:format,image_count:count||1}); }catch(e){}
+  if(window.vigRecordDownload) vigRecordDownload('pixoptimizer',method,format,count||1); // đếm tự chủ (admin)
 }
 function download(it){
   const v=activeVar(it); if(!v)return;
