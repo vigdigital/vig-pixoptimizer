@@ -176,6 +176,8 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;letter-spacing:-.01em}
 /* Notice + footer */
 .notice{margin-top:14px;font-size:13px;color:var(--warn);background:var(--warn-soft);border-radius:9px;padding:10px 13px;display:none}
 .notice.show{display:block}
+.ios-hint{margin:10px 0 0;font-size:14px;text-align:center}
+.thumb{-webkit-touch-callout:default}
 @media (max-width:560px){.hero h2{font-size:27px}.summary .s-stats{gap:18px}}
 
 /* Header brand (PixOptimizer · by VIG Digital · Star) — override logo shared */
@@ -236,7 +238,7 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;letter-spacing:-.01em}
       <div><div class="s-num" id="sPct">—</div><div class="s-lbl">Trung bình giảm</div></div>
       <div><div class="s-num" id="sCount">—</div><div class="s-lbl">Ảnh đã nén</div></div>
     </div>
-    <button class="btn btn-light" id="dlAll"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M12 15l-4-4M12 15l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg> Tải tất cả (.zip)</button>
+    <button class="btn btn-light" id="dlAll"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M12 15l-4-4M12 15l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg> <span id="dlAllLabel">Tải tất cả (.zip)</span></button>
   </div>
 
   <div class="xlink">🔖 Cần <b>đóng dấu bản quyền / watermark</b> lên ảnh? Thử <a href="https://tools.vigdigital.com/pixmark/">PixMark</a> →</div>
@@ -494,9 +496,41 @@ function updateSummary(){
 // GA4: đo lượt chuyển đổi = bấm tải về. Event 'download' (đánh dấu Key event trong GA4).
 function trackDownload(method,format,count){
   try{ if(typeof gtag==='function') gtag('event','download',{method:method,file_format:format,image_count:count||1}); }catch(e){}
+  if(window.vigRecordDownload) vigRecordDownload('pixoptimizer',method,format,count||1); // đếm tự chủ (admin)
 }
-function download(it){
+/* Safari iOS đưa <a download> vào app Tệp, không vào Ảnh. Muốn lưu vào Ảnh phải mở
+   bảng chia sẻ của hệ thống (Web Share) để người dùng chọn "Lưu hình ảnh". */
+const IS_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); // iPadOS tự nhận là Mac
+if(IS_IOS){
+  $('#dlAllLabel').textContent='Lưu tất cả vào Ảnh';
+}
+// Trả về 'saved' | 'cancelled' | 'unsupported'. Phải gọi ngay trong cú chạm, trước mọi await.
+async function shareToPhotos(files){
+  try{
+    if(!navigator.share||!navigator.canShare||!navigator.canShare({files}))return 'unsupported';
+    await navigator.share({files}); // chỉ truyền files: kèm title/text có thể làm mất mục "Lưu hình ảnh"
+    return 'saved';
+  }catch(e){
+    // AbortError: người dùng đóng bảng; InvalidStateError: bảng đang mở
+    return (e&&(e.name==='AbortError'||e.name==='InvalidStateError'))?'cancelled':'unsupported';
+  }
+}
+// Không có bảng chia sẻ (vd. trình duyệt trong app chat): ảnh trên thẻ đã là ảnh kết quả, nhấn giữ để lưu.
+function showHoldHint(it){
+  if(it.el.querySelector('.ios-hint'))return;
+  const p=document.createElement('p');p.className='ios-hint';p.setAttribute('role','status');
+  p.innerHTML='<b>Nhấn giữ ảnh</b>, rồi chọn <b>Lưu vào Ảnh</b>.';
+  it.el.querySelector('.preview').before(p);
+}
+async function download(it){
   const v=activeVar(it); if(!v)return;
+  if(IS_IOS){
+    const ext=v.ext;
+    const res=await shareToPhotos([new File([v.blob],baseName(it.file.name)+'.'+ext,{type:v.blob.type})]);
+    if(res==='unsupported')showHoldHint(it);
+    if(res!=='cancelled')trackDownload('single',ext,1);
+    return;
+  }
   const a=document.createElement('a');a.href=v.url;
   a.download=baseName(it.file.name)+'.'+v.ext;
   document.body.appendChild(a);a.click();a.remove();
@@ -505,6 +539,12 @@ function download(it){
 $('#dlAll').onclick=async()=>{
   const done=items.filter(i=>i.result);if(!done.length)return;
   const btn=$('#dlAll');btn.disabled=true;
+  if(IS_IOS){
+    const files=done.map(it=>{const v=activeVar(it);return new File([v.blob],baseName(it.file.name)+'.'+v.ext,{type:v.blob.type});});
+    const res=await shareToPhotos(files);
+    if(res==='saved')trackDownload('single',files[0].name.split('.').pop(),done.length);
+    if(res!=='unsupported'){btn.disabled=false;return;}
+  } // không chia sẻ được thì tải .zip như bình thường
   try{
     if(!window.JSZip){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='assets/jszip.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
     const zip=new window.JSZip();const used={};
